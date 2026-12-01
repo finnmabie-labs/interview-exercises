@@ -76,12 +76,11 @@ jobs:
         run: npm run test:integration
         env:
           DATABASE_URL: postgresql://acme:acme@localhost:55432/acme_test
-          INTEGRATION_WORKERS: auto
+          # Workers x pool size must stay under Postgres max_connections (20, set in
+          # docker/docker-compose.yml). "auto" means 3 workers per CPU, so it scaled with
+          # runner size (48 x 4 = 192 connections on 16 vCPU). Pinned to 4 x 4 = 16.
+          INTEGRATION_WORKERS: 4
           APP_DB_POOL_SIZE: 4
-
-      - name: Keep runner alive for SSH debugging
-        if: failure()
-        run: sleep 1800
 
   docker-build:
     name: Docker build (${{ matrix.platform }})
