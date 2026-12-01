@@ -21,6 +21,25 @@ function parseShard(argv) {
   return { index, total };
 }
 
+// Duration-balanced sharding (greedy LPT): place the longest tests first, each
+// onto the shard with the smallest running total. Every shard job computes the
+// full assignment independently, so ordering and tie-breaks must be deterministic.
+function assignShards(manifest, total) {
+  const sorted = [...manifest].sort(
+    (a, b) => b.durationMs - a.durationMs || a.name.localeCompare(b.name)
+  );
+  const shards = Array.from({ length: total }, () => ({ tests: [], load: 0 }));
+
+  for (const test of sorted) {
+    // Strict `<` keeps the lowest-indexed shard on ties.
+    const target = shards.reduce((min, shard) => (shard.load < min.load ? shard : min));
+    target.tests.push(test);
+    target.load += test.durationMs;
+  }
+
+  return shards;
+}
+
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
@@ -31,11 +50,12 @@ async function main() {
   const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
   const scale = Number(process.env.TEST_DURATION_SCALE || 0.15);
 
-  const tests = manifest.filter((_, idx) => idx % total === index - 1);
-  const expectedDuration = tests.reduce((sum, test) => sum + test.durationMs, 0);
+  const shards = assignShards(manifest, total);
+  const { tests, load: expectedDuration } = shards[index - 1];
 
   console.log(`running unit test shard ${index}/${total}`);
   console.log(`selected ${tests.length} tests with ${expectedDuration}ms historical duration`);
+  console.log(`shard loads (historical ms): ${shards.map((shard, i) => `${i + 1}=${shard.load}`).join(' ')}`);
 
   for (const test of tests) {
     const started = Date.now();
